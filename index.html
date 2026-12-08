@@ -2,6 +2,8 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
+  <!-- Privacy guard: the page may not send or fetch anything over the network. Employee data never leaves this browser. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Grafik zmian</title>
   <link rel="stylesheet" href="style.css">
@@ -17,6 +19,7 @@
     </nav>
   </header>
   <main id="main"></main>
+  <aside id="drawer" class="drawer" hidden aria-label="Dane pracownika"></aside>
   <div id="pop" class="pop" hidden role="dialog"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="fileIn" accept=".json,application/json" hidden>

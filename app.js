@@ -26,7 +26,7 @@
     save: 'M5 4h11l3 3v13H5zM8 4v5h7M8 20v-6h8v6', folder: 'M3 6h6l2 2h10v11H3z',
     lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2',
     undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11', hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5v-6a1.5 1.5 0 0 1 3 0v6M14 10.5v-4a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a6 6 0 0 1-5.2-3l-1.8-3.2a1.5 1.5 0 0 1 2.6-1.5L8 14',
-    cal: 'M4 6h16v14H4zM4 10h16M9 3.5v4M15 3.5v4',
+    cal: 'M4 6h16v14H4zM4 10h16M9 3.5v4M15 3.5v4', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
   };
   const icon = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[n]}"/></svg>`;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +45,7 @@
   if (state.ui && state.ui.cur) cur = state.ui.cur;
   let view = (state.ui && state.ui.view) || 'grafik';
   let popCtx = null;
+  let drawerEmp = null; // id of the employee shown in the side panel (Grafik view)
 
   function normalize() {
     state.cells = state.cells || {}; state.req = state.req || {}; state.days = state.days || {};
@@ -64,14 +65,80 @@
   }
 
   // ---------- rendering ----------
+  // Attributes that identify a form control inside the side panel, used to keep focus across re-renders.
+  const FOCUS_KEYS = ['data-f', 'data-pat', 'data-allowed', 'data-offwd', 'data-act'];
+  function focusKey(el) {
+    if (!el || !el.closest || !el.closest('#drawer')) return null;
+    for (const k of FOCUS_KEYS) if (el.hasAttribute(k)) return `[${k}="${el.getAttribute(k)}"]`;
+    return null;
+  }
+
   function render() {
     document.querySelectorAll('.top nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
     closePop();
+    const fk = focusKey(document.activeElement);
     const main = $('#main');
     if (view === 'grafik') main.innerHTML = viewGrafik();
     else if (view === 'pracownicy') main.innerHTML = viewEmployees();
     else if (view === 'zmiany') main.innerHTML = viewShifts();
     else main.innerHTML = viewSettings();
+    renderDrawer(fk);
+  }
+
+  function renderDrawer(fk) {
+    const dr = $('#drawer'), e = state.employees.find(x => x.id === drawerEmp);
+    if (view !== 'grafik' || !e) {
+      drawerEmp = null; dr.hidden = true; dr.innerHTML = ''; document.body.classList.remove('has-drawer');
+      return;
+    }
+    const scroll = dr.scrollTop;
+    dr.innerHTML = drawerView(e);
+    dr.hidden = false; document.body.classList.add('has-drawer');
+    dr.scrollTop = scroll;
+    if (fk) { const el = dr.querySelector(fk); if (el) el.focus({ preventScroll: true }); }
+  }
+
+  function openDrawer(id, selectName) {
+    const first = !drawerEmp;
+    drawerEmp = id; closePop(); render();
+    const dr = $('#drawer');
+    if (first) dr.classList.add('enter'), setTimeout(() => dr.classList.remove('enter'), 250);
+    const name = dr.querySelector('[data-f="name"]');
+    if (name) { name.focus({ preventScroll: true }); if (selectName) name.select(); }
+  }
+
+  function closeDrawer() {
+    const id = drawerEmp;
+    drawerEmp = null; render();
+    const btn = id && document.querySelector(`[data-open-emp="${id}"]`);
+    if (btn) btn.focus({ preventScroll: true });
+  }
+
+  function drawerView(e) {
+    const { y, m } = cur, v = E.validate(state, y, m), st = v.stats[e.id];
+    const days = E.monthDays(y, m), sm = E.shiftMap(state);
+    const planned = days.some(d => E.isWork(sm, E.asg(state, e.id, d)));
+    const iss = [...(v.byEmp[e.id] || []), ...days.flatMap(d => v.byCell[`${e.id}|${d}`] || [])];
+    const i = state.employees.indexOf(e), total = st.hours + st.absH;
+    let h = `<div class="drawer-in" data-emp="${e.id}">
+      <div class="drawer-head">
+        <input type="text" class="big" data-f="name" value="${esc(e.name)}" aria-label="Imię i nazwisko">
+        <button class="btn icon" data-act="drawerClose" aria-label="Zamknij panel">${icon('x')}</button>
+      </div>
+      <p class="drawer-sum">${MONTHS[m - 1]} ${y}: <b>${total} z ${st.target} h</b> · pracujące soboty: <b>${st.sat}</b></p>`;
+    if (planned && iss.length) {
+      h += `<ul class="drawer-iss">${iss.map(it => `<li><button class="link" data-goto="${esc(e.id + '|' + (it.date || ''))}">${it.date ? `<b>${esc(fmtDay(it.date))}</b>: ` : ''}${esc(it.msg)}</button></li>`).join('')}</ul>`;
+    } else if (planned) {
+      h += `<p class="ok">${icon('check')} Bez uwag w tym miesiącu.</p>`;
+    }
+    h += empFields(e);
+    h += `<div class="drawer-foot">
+        <button class="btn small" data-act="empUp" ${i ? '' : 'disabled'}>${icon('up')}Wyżej</button>
+        <button class="btn small" data-act="empDown" ${i < state.employees.length - 1 ? '' : 'disabled'}>${icon('down')}Niżej</button>
+        <button class="btn small danger" data-act="empDel">Usuń pracownika</button>
+      </div>
+    </div>`;
+    return h;
   }
 
   function cellView(e, d, di, sm, v) {
@@ -146,12 +213,12 @@
     for (const e of state.employees) {
       const st = v.stats[e.id], eIss = v.byEmp[e.id] || [];
       const sub = [E.isLeader(e) ? E.RANKS[E.rankOf(e)] : '', e.protect ? E.PROTECT[e.protect] : '', +e.fte !== 1 ? (FTE.find(f => f[0] === +e.fte) || [0, e.fte + ' etatu'])[1] : ''].filter(Boolean).join(' · ');
-      h += `<tr class="${!empty && eIss.some(i => i.lvl === 'law') ? 'empwarn' : ''}"><th class="name" title="${esc(eIss.map(i => '• ' + i.msg).join('\n'))}">${esc(e.name)}${sub ? `<div class="nm-sub">${esc(sub)}</div>` : ''}</th>`;
+      h += `<tr class="${!empty && eIss.some(i => i.lvl === 'law') ? 'empwarn' : ''}"><th class="name${e.id === drawerEmp ? ' sel' : ''}" title="${esc(eIss.map(i => '• ' + i.msg).join('\n'))}"><button class="nm-link" data-open-emp="${e.id}">${esc(e.name)}${sub ? `<span class="nm-sub">${esc(sub)}</span>` : ''}</button></th>`;
       for (const d of days) h += cellView(e, d, infos[d], sm, v);
       const total = st.hours + st.absH;
       h += `<td class="sum ${total !== st.target && !empty ? 'bad' : ''}">${total}/${st.target}</td><td class="sum">${st.sat}</td></tr>`;
     }
-    if (!state.employees.length) h += `<tr><td class="name" colspan="${days.length + 3}">Brak pracowników – dodaj ich w zakładce Pracownicy.</td></tr>`;
+    h += `<tr class="addrow"><th class="name"><button class="btn small" data-act="addEmp">${icon('plus')}Dodaj pracownika</button></th><td colspan="${days.length + 2}">${state.employees.length ? '' : 'Brak pracowników – dodaj pierwszą osobę.'}</td></tr>`;
     h += `</tbody><tfoot>`;
     for (const s of auto) {
       h += `<tr><th class="name">obsada ${esc(s.code)}</th>`;
@@ -199,27 +266,17 @@
     return h + `</div>`;
   }
 
-  function viewEmployees() {
+  // Form fields for one employee – shared by the Pracownicy tab and the side panel.
+  function empFields(e) {
     const ws = E.weekStart(E.iso(cur.y, cur.m, 1));
     const opts = (sel) => state.shifts.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.code)} – ${esc(s.name)}</option>`).join('');
-    let h = `<section class="toolbar"><h2 style="text-align:left">Pracownicy (${state.employees.length})</h2>
-      <button class="btn primary" data-act="addEmp">+ Dodaj pracownika</button></section>
-      <p class="info">Wszystko zapisuje się samo. <b>Rotacja</b> to kolejność zmian tydzień po tygodniu, np. tydzień rano, tydzień popołudnie. Generator stara się jej trzymać.</p>`;
-    state.employees.forEach((e, i) => {
-      const pat = e.pattern && e.pattern.length ? e.pattern : [];
-      const curIdx = pat.length ? E.mod(E.weekIndex(ws) + (+e.offset || 0), pat.length) : 0;
-      const preview = pat.length ? Array.from({ length: 5 }, (_, k) => {
-        const d = E.addDays(ws, 7 * k), s = state.shifts.find(x => x.id === E.patternShift(e, d));
-        return `od ${E.dm(d)}: <b>${s ? esc(s.code) : '?'}</b>`;
-      }).join(' · ') : 'brak rotacji – generator dobierze zmiany sam';
-      h += `<div class="card" data-emp="${e.id}">
-        <div class="row">
-          <input type="text" class="big" data-f="name" value="${esc(e.name)}" aria-label="Imię i nazwisko">
-          <button class="btn small" data-act="empUp" ${i ? '' : 'disabled'} aria-label="Przesuń wyżej">${icon('up')}</button>
-          <button class="btn small" data-act="empDown" ${i < state.employees.length - 1 ? '' : 'disabled'} aria-label="Przesuń niżej">${icon('down')}</button>
-          <button class="btn small danger" data-act="empDel">Usuń</button>
-        </div>
-        <div class="fields">
+    const pat = e.pattern && e.pattern.length ? e.pattern : [];
+    const curIdx = pat.length ? E.mod(E.weekIndex(ws) + (+e.offset || 0), pat.length) : 0;
+    const preview = pat.length ? Array.from({ length: 5 }, (_, k) => {
+      const d = E.addDays(ws, 7 * k), s = state.shifts.find(x => x.id === E.patternShift(e, d));
+      return `od ${E.dm(d)}: <b>${s ? esc(s.code) : '?'}</b>`;
+    }).join(' · ') : 'brak rotacji – generator dobierze zmiany sam';
+    return `<div class="fields">
           <label>Etat <select data-f="fte">${FTE.map(f => `<option value="${f[0]}" ${+e.fte === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select></label>
           <label title="Każda z tych ról może prowadzić zmianę. Generator najpierw wybiera kierownika i zastępcę.">Rola <select data-f="rank">${[[0, 'pracownik'], [1, 'kierownik'], [2, 'zastępca'], [3, 'starszy pracownik (może prowadzić zmianę)']].map(r => `<option value="${r[0]}" ${E.rankOf(e) === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label>
           <fieldset><legend>Może pracować na zmianach</legend>
@@ -243,7 +300,22 @@
             ${Object.keys(E.PROTECT).map(k => `<option value="${k}" ${e.protect === k ? 'selected' : ''}>${E.PROTECT[k]}</option>`).join('')}
           </select></label>
           <label>Notatka <input type="text" data-f="note" value="${esc(e.note)}"></label>
+        </div>`;
+  }
+
+  function viewEmployees() {
+    let h = `<section class="toolbar"><h2 style="text-align:left">Pracownicy (${state.employees.length})</h2>
+      <button class="btn primary" data-act="addEmp">+ Dodaj pracownika</button></section>
+      <p class="info">Wszystko zapisuje się samo. Dane osoby możesz też zmienić w grafiku – wystarczy kliknąć jej nazwisko. <b>Rotacja</b> to kolejność zmian tydzień po tygodniu, np. tydzień rano, tydzień popołudnie. Generator stara się jej trzymać.</p>`;
+    state.employees.forEach((e, i) => {
+      h += `<div class="card" data-emp="${e.id}">
+        <div class="row">
+          <input type="text" class="big" data-f="name" value="${esc(e.name)}" aria-label="Imię i nazwisko">
+          <button class="btn small" data-act="empUp" ${i ? '' : 'disabled'} aria-label="Przesuń wyżej">${icon('up')}</button>
+          <button class="btn small" data-act="empDown" ${i < state.employees.length - 1 ? '' : 'disabled'} aria-label="Przesuń niżej">${icon('down')}</button>
+          <button class="btn small danger" data-act="empDel">Usuń</button>
         </div>
+        ${empFields(e)}
       </div>`;
     });
     return h;
@@ -447,9 +519,13 @@
       toast('Oznaczono dni wolne. Dni wstawione ręcznie (z kropką) nie zostały zmienione.');
     },
     closePop,
+    drawerClose() { closeDrawer(); },
     addEmp() {
-      state.employees.push({ id: uid('e'), name: 'Nowy pracownik', fte: 1, rank: 0, protect: '', allowed: [], pattern: state.shifts.filter(s => s.auto).map(s => s.id), offset: state.employees.length % 2, maxConsecutive: '', noSundays: false, offWeekdays: [], note: '' });
-      save(); render();
+      const id = uid('e');
+      state.employees.push({ id, name: 'Nowy pracownik', fte: 1, rank: 0, protect: '', allowed: [], pattern: state.shifts.filter(s => s.auto).map(s => s.id), offset: state.employees.length % 2, maxConsecutive: '', noSundays: false, offWeekdays: [], note: '' });
+      save();
+      if (view === 'grafik') { openDrawer(id, true); return; }
+      render();
       const inputs = document.querySelectorAll('[data-f="name"]'); const last = inputs[inputs.length - 1];
       if (last) { last.scrollIntoView({ block: 'center' }); last.select(); }
     },
@@ -457,6 +533,7 @@
       const e = emp(el);
       if (!confirm(`Usunąć pracownika „${e.name}” razem z jego grafikiem?`)) return;
       state.employees = state.employees.filter(x => x !== e); delete state.cells[e.id]; delete state.req[e.id];
+      if (drawerEmp === e.id) drawerEmp = null;
       save(); render();
     },
     empUp(el) { move(state.employees, emp(el), -1); },
@@ -521,6 +598,7 @@
       }
     } else if (!pop && popCtx) { closePop(); }
 
+    const oe = t.closest('[data-open-emp]'); if (oe) { openDrawer(oe.dataset.openEmp); return; }
     const td = t.closest('td.c'); if (td) { openCellPop(td); return; }
     const th = t.closest('th.day'); if (th) { openDayPop(th); return; }
     const go = t.closest('[data-goto]');
@@ -534,7 +612,10 @@
     if (act && actions[act.dataset.act]) actions[act.dataset.act](act);
   });
 
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePop(); });
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    if (popCtx) closePop(); else if (drawerEmp) closeDrawer();
+  });
 
   document.addEventListener('change', ev => {
     const t = ev.target;
@@ -581,7 +662,7 @@
         e.offWeekdays = t.checked ? [...new Set([...(e.offWeekdays || []), w])] : (e.offWeekdays || []).filter(x => x !== w);
       }
       save();
-      if (f !== 'name' && f !== 'note') render();
+      if (view === 'grafik' || (f !== 'name' && f !== 'note')) render();
       return;
     }
     if (t.closest('[data-shift]')) {
