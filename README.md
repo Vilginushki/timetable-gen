@@ -34,8 +34,17 @@ lives in the browser's `localStorage`, with a JSON backup/restore button in *Ust
    continues across months.
 6. **Fairness:** Saturdays / Sundays spread out.
 
-Then a repair pass fills missing hours, and an improvement pass moves shifts from over-staffed days
-to under-staffed ones (same person, same hours).
+Then a repair pass fills missing hours, an improvement pass moves shifts from over-staffed days
+to under-staffed ones (same person, same hours), and a swap pass trades days between two people
+to fix broken requests and missing leaders. The whole generator runs up to 12 times and keeps the
+result with the fewest/least severe warnings.
+
+Auto staffing keeps ~10% of the team's hours as slack. The sample team (10 full-timers, 4 people who
+can lead a shift) generates with zero warnings for every month of 2026-12…2027-12.
+
+Note: weeks for the 35 h rest are counted from the 1st of the month, so in months starting mid-week
+an afternoon→morning switch over the weekend needs an extra day off – the generator handles this,
+but very tight constraints (e.g. "never on Saturdays" in a 22-workday month) can be legally impossible.
 
 Day-off types (optional, *Ustawienia → Dni wolne*): W plain, WN for a worked Sunday (±6 days),
 WS for a worked Saturday (5-day week), WŚ for a holiday falling on Saturday. Off by default

@@ -1,0 +1,21 @@
+# AI agent tooling (skills, agents, hooks) – local only, not part of the published site
+.agents/
+.claude/
+.codex/
+skills-lock.json
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.vscode/
+.idea/
+
+# Node (in case tooling is added later)
+node_modules/
+npm-debug.log*
+
+# Never commit real employee data exported from the app
+grafik-kopia-*.json
+grafik-*.csv

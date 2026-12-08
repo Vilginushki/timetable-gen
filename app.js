@@ -15,6 +15,20 @@
     request: ['Prośby pracowników', 'Nie udało się spełnić tych próśb.'],
   };
   const $ = s => document.querySelector(s);
+  // One small icon set: 24px grid, 2px round stroke, currentColor.
+  const ICONS = {
+    chevL: 'M15 18l-6-6 6-6', chevR: 'M9 18l6-6-6-6',
+    spark: 'M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6zM19 16v4M17 18h4',
+    copy: 'M9 9h11v11H9zM5 15H4V4h11v1', download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+    print: 'M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z', tag: 'M3 4v7l9.5 9.5 8-8L11 3H4zM7.5 7.5h.01',
+    up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M18 13l-6 6-6-6',
+    alert: 'M12 4L2.5 20h19zM12 10v4M12 17h.01', check: 'M5 12.5l4.5 4.5L19 7',
+    save: 'M5 4h11l3 3v13H5zM8 4v5h7M8 20v-6h8v6', folder: 'M3 6h6l2 2h10v11H3z',
+    lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2',
+    undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11', hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5v-6a1.5 1.5 0 0 1 3 0v6M14 10.5v-4a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a6 6 0 0 1-5.2-3l-1.8-3.2a1.5 1.5 0 0 1 2.6-1.5L8 14',
+    cal: 'M4 6h16v14H4zM4 10h16M9 3.5v4M15 3.5v4',
+  };
+  const icon = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[n]}"/></svg>`;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = p => p + Math.random().toString(36).slice(2, 9);
   const offIds = () => state.settings.labelOffDays ? Object.keys(E.OFF) : ['W'];
@@ -41,7 +55,7 @@
   function save() {
     state.ui = Object.assign(state.ui || {}, { cur, view });
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { toast('⚠ Nie udało się zapisać danych w przeglądarce.'); }
+    catch (e) { toast('Nie udało się zapisać danych w przeglądarce.'); }
   }
   function toast(msg) {
     const t = $('#toast');
@@ -73,12 +87,12 @@
     if (!di.open && !style) cls.push('closed');
     if (iss.length) cls.push(iss.some(i => i.lvl === 'law') ? 'wlaw' : 'wother');
     let rq = '';
-    if (r) rq = `<span class="rq">${r.type === 'off' ? '✋' : '→' + esc(sm[r.shift] ? sm[r.shift].code : '?')}</span>`;
+    if (r) rq = r.type === 'off' ? '<span class="rq-off" aria-hidden="true"></span>' : `<span class="rq">→${esc(sm[r.shift] ? sm[r.shift].code : '?')}</span>`;
     const title = [
       c && E.isOff(c.a) ? E.OFF[c.a].name : '',
       c && c.lock && sm[c.a] ? 'Ustawione ręcznie' : '',
       r ? (r.type === 'off' ? 'Prośba: wolne' : 'Prośba: zmiana ' + (sm[r.shift] ? sm[r.shift].code : '')) : '',
-      ...iss.map(i => '⚠ ' + i.msg),
+      ...iss.map(i => '• ' + i.msg),
     ].filter(Boolean).join('\n');
     return `<td class="${cls.join(' ')}" style="${style}" data-e="${e.id}" data-d="${d}" title="${esc(title)}">${esc(txt)}${rq}</td>`;
   }
@@ -86,25 +100,27 @@
   function viewGrafik() {
     const { y, m } = cur, days = E.monthDays(y, m), sm = E.shiftMap(state);
     const v = E.validate(state, y, m), auto = state.shifts.filter(s => s.auto);
+    // Empty month: staffing/hours warnings are just noise until something is planned.
+    const empty = !state.employees.some(e => days.some(d => E.isWork(sm, E.asg(state, e.id, d))));
     const exp = state.ui.exp || 'code';
     let h = '';
-    if (firstRun) h += `<div class="banner">👋 To są <b>przykładowe dane</b> (wymyśleni pracownicy), żeby było widać, jak to działa. Kliknij <b>✨ Generuj grafik</b>. Własnych pracowników wpiszesz w zakładce <b>Pracownicy</b>, a przykładowe dane usuniesz w <b>Ustawieniach</b>.</div>`;
+    if (firstRun) h += `<div class="banner">To są <b>przykładowe dane</b> (wymyśleni pracownicy), żeby było widać, jak to działa. Kliknij <b>Generuj grafik</b>. Własnych pracowników wpiszesz w zakładce <b>Pracownicy</b>, a przykładowe dane usuniesz w <b>Ustawieniach</b>.</div>`;
     h += `<section class="toolbar">
       <div class="monthnav">
-        <button class="btn icon" data-act="prev" aria-label="Poprzedni miesiąc">◀</button>
+        <button class="btn icon" data-act="prev" aria-label="Poprzedni miesiąc">${icon('chevL')}</button>
         <h2>${MONTHS[m - 1]} ${y}</h2>
-        <button class="btn icon" data-act="next" aria-label="Następny miesiąc">▶</button>
+        <button class="btn icon" data-act="next" aria-label="Następny miesiąc">${icon('chevR')}</button>
       </div>
       <div class="actions">
-        <button class="btn primary" data-act="generate">✨ Generuj grafik</button>
-        <button class="btn" data-act="copy" title="Skopiuj tabelę i wklej w Excelu (Ctrl+V)">📋 Kopiuj do Excela</button>
-        <button class="btn" data-act="csv">⬇ Pobierz plik</button>
+        <button class="btn primary" data-act="generate">${icon('spark')}Generuj grafik</button>
+        <button class="btn" data-act="copy" title="Skopiuj tabelę i wklej w Excelu (Ctrl+V)">${icon('copy')}Kopiuj do Excela</button>
+        <button class="btn" data-act="csv">${icon('download')}Pobierz plik</button>
         <select id="expMode" aria-label="Co wpisać w komórkach przy kopiowaniu">
           <option value="code" ${exp === 'code' ? 'selected' : ''}>kody zmian (R, P…)</option>
           <option value="hours" ${exp === 'hours' ? 'selected' : ''}>godziny (06:00-14:15)</option>
         </select>
-        <button class="btn" data-act="print">🖨 Drukuj</button>
-        ${state.settings.labelOffDays ? '<button class="btn" data-act="labelOff" title="Wpisz w puste dni rodzaj dnia wolnego: za niedzielę, za sobotę, za święto w sobotę">🏷 Oznacz dni wolne</button>' : ''}
+        <button class="btn" data-act="print">${icon('print')}Drukuj</button>
+        ${state.settings.labelOffDays ? '<button class="btn" data-act="labelOff" title="Wpisz w puste dni rodzaj dnia wolnego: za niedzielę, za sobotę, za święto w sobotę">' + icon('tag') + 'Oznacz dni wolne</button>' : ''}
         <button class="btn danger" data-act="clearMonth">Wyczyść</button>
       </div>
     </section>
@@ -116,24 +132,24 @@
     h += `<div class="gridwrap"><table class="grid"><thead><tr><th class="name">Pracownik</th>`;
     const infos = {};
     for (const d of days) {
-      const di = infos[d] = E.dayInfo(state, d), dIss = v.byDay[d] || [];
+      const di = infos[d] = E.dayInfo(state, d), dIss = empty ? [] : v.byDay[d] || [];
       const cls = ['day'];
       if (!di.open) cls.push('closed');
       if (di.holiday) cls.push('hol');
       if (di.wd === 6) cls.push('sat');
       if (di.wd === 0) cls.push('sun');
       const title = [di.holiday, di.trading ? 'Niedziela handlowa' : '', di.open ? '' : 'Sklep zamknięty',
-        di.overridden ? '(zmienione ręcznie)' : '', ...dIss.map(i => '⚠ ' + i.msg), 'Kliknij, aby otworzyć/zamknąć sklep w tym dniu'].filter(Boolean).join('\n');
-      h += `<th class="${cls.join(' ')}" data-day="${d}" title="${esc(title)}"><div class="dn">${+d.slice(8)}</div><div class="dw">${WD[di.wd]}</div>${di.trading ? '<div class="tag">handl.</div>' : ''}${dIss.length ? '<div class="tag w">⚠</div>' : ''}</th>`;
+        di.overridden ? '(zmienione ręcznie)' : '', ...dIss.map(i => '• ' + i.msg), 'Kliknij, aby otworzyć/zamknąć sklep w tym dniu'].filter(Boolean).join('\n');
+      h += `<th class="${cls.join(' ')}" data-day="${d}" title="${esc(title)}"><div class="dn">${+d.slice(8)}</div><div class="dw">${WD[di.wd]}</div>${di.trading ? '<div class="tag">handl.</div>' : ''}${dIss.length ? `<div class="tag w">${icon('alert')}</div>` : ''}</th>`;
     }
     h += `<th class="sum" title="Przepracowane godziny (z urlopem) / wymiar">Godz.</th><th class="sum" title="Liczba pracujących sobót">Sob.</th></tr></thead><tbody>`;
     for (const e of state.employees) {
       const st = v.stats[e.id], eIss = v.byEmp[e.id] || [];
-      const sub = [E.isLeader(e) ? '★'.repeat(4 - E.rankOf(e)) + ' ' + E.RANKS[E.rankOf(e)] : '', e.protect ? E.PROTECT[e.protect] : '', +e.fte !== 1 ? (FTE.find(f => f[0] === +e.fte) || [0, e.fte + ' etatu'])[1] : ''].filter(Boolean).join(' · ');
-      h += `<tr class="${eIss.some(i => i.lvl === 'law') ? 'empwarn' : ''}"><th class="name" title="${esc(eIss.map(i => '⚠ ' + i.msg).join('\n'))}">${esc(e.name)}${sub ? `<div class="nm-sub">${esc(sub)}</div>` : ''}</th>`;
+      const sub = [E.isLeader(e) ? E.RANKS[E.rankOf(e)] : '', e.protect ? E.PROTECT[e.protect] : '', +e.fte !== 1 ? (FTE.find(f => f[0] === +e.fte) || [0, e.fte + ' etatu'])[1] : ''].filter(Boolean).join(' · ');
+      h += `<tr class="${!empty && eIss.some(i => i.lvl === 'law') ? 'empwarn' : ''}"><th class="name" title="${esc(eIss.map(i => '• ' + i.msg).join('\n'))}">${esc(e.name)}${sub ? `<div class="nm-sub">${esc(sub)}</div>` : ''}</th>`;
       for (const d of days) h += cellView(e, d, infos[d], sm, v);
       const total = st.hours + st.absH;
-      h += `<td class="sum ${total !== st.target ? 'bad' : ''}">${total}/${st.target}</td><td class="sum">${st.sat}</td></tr>`;
+      h += `<td class="sum ${total !== st.target && !empty ? 'bad' : ''}">${total}/${st.target}</td><td class="sum">${st.sat}</td></tr>`;
     }
     if (!state.employees.length) h += `<tr><td class="name" colspan="${days.length + 3}">Brak pracowników – dodaj ich w zakładce Pracownicy.</td></tr>`;
     h += `</tbody><tfoot>`;
@@ -143,7 +159,7 @@
         const di = infos[d];
         if (!di.open) { h += '<td></td>'; continue; }
         const n = state.employees.filter(e => E.asg(state, e.id, d) === s.id).length, rq = E.required(s, di, v.autoBase);
-        h += `<td class="${n < rq ? 'short' : ''}" title="${n} z ${rq} wymaganych">${n}</td>`;
+        h += `<td class="${n < rq && !empty ? 'short' : ''}" title="${n} z ${rq} wymaganych">${n}</td>`;
       }
       h += `<td colspan="2"></td></tr>`;
     }
@@ -151,8 +167,10 @@
 
     h += `<div class="legend">${state.shifts.map(s => `<span><span class="sw" style="background:${s.color}">${esc(s.code)}</span>${esc(s.name)} ${s.start}–${s.end}</span>`).join('')}
       ${offIds().map(id => `<span><span class="sw">${esc(E.offCode(state, id))}</span>${E.OFF[id].name}</span>`).join('')}<span><span class="sw" style="background:#e9e4f5">U</span>urlop</span><span><span class="sw" style="background:#e9e4f5">L4</span>chorobowe</span>
-      <span class="hint">● = zmienione ręcznie (generator tego nie ruszy) · ✋ = prośba o wolne · czerwona ramka = problem</span></div>`;
-    h += warningsView(v);
+      <span class="hint"><span class="mk-lock"></span> zmienione ręcznie (generator tego nie ruszy) · <span class="mk-req"></span> prośba o wolne · czerwona ramka = problem</span></div>`;
+    h += empty
+      ? `<div class="warns"><p>Grafik na ten miesiąc jest jeszcze pusty. Najpierw wpisz urlopy (U), L4 i prośby, klikając w komórki, a potem kliknij <b>Generuj grafik</b>.</p></div>`
+      : warningsView(v);
     return h;
   }
 
@@ -162,11 +180,11 @@
     const t = new Date(), today = E.iso(t.getFullYear(), t.getMonth() + 1, t.getDate());
     if (today > first) return '';
     const late = today > dl;
-    return `<p class="info" style="${late ? 'color:var(--law)' : ''}">📌 Grafik trzeba przekazać pracownikom najpóźniej <b>${fmtDay(dl)}</b> (tydzień przed początkiem miesiąca)${late ? ' – ten termin już minął' : ''}.</p>`;
+    return `<p class="info" style="${late ? 'color:var(--law)' : ''}">${icon('clock')} Grafik trzeba przekazać pracownikom najpóźniej <b>${fmtDay(dl)}</b> (tydzień przed początkiem miesiąca)${late ? ' – ten termin już minął' : ''}.</p>`;
   }
 
   function warningsView(v) {
-    if (!v.issues.length) return `<div class="warns"><p class="ok">✅ Brak uwag – grafik spełnia wszystkie zasady.</p></div>`;
+    if (!v.issues.length) return `<div class="warns"><p class="ok">${icon('check')} Brak uwag – grafik spełnia wszystkie zasady.</p></div>`;
     let h = `<div class="warns"><h3>Uwagi do grafiku</h3>`;
     for (const lvl of ['law', 'staff', 'constraint', 'request']) {
       const items = v.issues.filter(i => i.lvl === lvl);
@@ -197,13 +215,13 @@
       h += `<div class="card" data-emp="${e.id}">
         <div class="row">
           <input type="text" class="big" data-f="name" value="${esc(e.name)}" aria-label="Imię i nazwisko">
-          <button class="btn small" data-act="empUp" ${i ? '' : 'disabled'} aria-label="Przesuń wyżej">↑</button>
-          <button class="btn small" data-act="empDown" ${i < state.employees.length - 1 ? '' : 'disabled'} aria-label="Przesuń niżej">↓</button>
+          <button class="btn small" data-act="empUp" ${i ? '' : 'disabled'} aria-label="Przesuń wyżej">${icon('up')}</button>
+          <button class="btn small" data-act="empDown" ${i < state.employees.length - 1 ? '' : 'disabled'} aria-label="Przesuń niżej">${icon('down')}</button>
           <button class="btn small danger" data-act="empDel">Usuń</button>
         </div>
         <div class="fields">
           <label>Etat <select data-f="fte">${FTE.map(f => `<option value="${f[0]}" ${+e.fte === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select></label>
-          <label title="Każda z tych ról może prowadzić zmianę. Generator najpierw wybiera kierownika i zastępcę.">Rola <select data-f="rank">${[[0, 'pracownik'], [1, '★★★ kierownik'], [2, '★★ zastępca'], [3, '★ starszy pracownik (może prowadzić zmianę)']].map(r => `<option value="${r[0]}" ${E.rankOf(e) === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label>
+          <label title="Każda z tych ról może prowadzić zmianę. Generator najpierw wybiera kierownika i zastępcę.">Rola <select data-f="rank">${[[0, 'pracownik'], [1, 'kierownik'], [2, 'zastępca'], [3, 'starszy pracownik (może prowadzić zmianę)']].map(r => `<option value="${r[0]}" ${E.rankOf(e) === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label>
           <fieldset><legend>Może pracować na zmianach</legend>
             ${state.shifts.map(s => `<label><input type="checkbox" data-allowed="${s.id}" ${!e.allowed.length || e.allowed.includes(s.id) ? 'checked' : ''}> ${esc(s.code)}</label>`).join('')}
           </fieldset>
@@ -280,11 +298,11 @@
         ${Object.keys(E.OFF).map(id => `<label style="display:inline-flex;gap:.4rem;align-items:center;margin:0 1rem .4rem 0">${E.OFF[id].name} <input type="text" class="code" maxlength="4" style="width:4rem;text-align:center;font-weight:700" data-offcode="${id}" value="${esc(E.offCode(state, id))}"></label>`).join('')}
         </div>
       </section>
-      <section><h3>🔒 Gdzie są dane?</h3>
+      <section><h3>Gdzie są dane?</h3>
         <p>Wszystko jest zapisane <b>tylko w tej przeglądarce, na tym komputerze</b>. Nic nie jest wysyłane do internetu.
         Jeśli wyczyścisz dane przeglądarki albo zmienisz komputer, dane znikną. Dlatego co jakiś czas zrób kopię zapasową.</p>
-        <button class="btn primary" data-act="backup">💾 Zapisz kopię zapasową do pliku</button>
-        <button class="btn" data-act="restore">📂 Wczytaj kopię z pliku</button>
+        <button class="btn primary" data-act="backup">${icon('save')}Zapisz kopię zapasową do pliku</button>
+        <button class="btn" data-act="restore">${icon('folder')}Wczytaj kopię z pliku</button>
       </section>
       <section><h3>Dane przykładowe</h3>
         <button class="btn" data-act="sample">Wczytaj przykładowe dane</button>
@@ -339,10 +357,10 @@
       <button class="pbtn ${curA === 'U' ? 'cur' : ''}" data-set="U" style="background:#e9e4f5"><b>U</b><small>urlop</small></button>
       <button class="pbtn ${curA === 'L4' ? 'cur' : ''}" data-set="L4" style="background:#e9e4f5"><b>L4</b><small>chorobowe</small></button></div>`;
     h += `<div class="popsec">Prośba pracownika (przed generowaniem)</div><div class="popgrid">
-      <button class="pbtn ${r && r.type === 'off' ? 'cur' : ''}" data-req="off"><b>✋</b><small>chce wolne</small></button>`;
+      <button class="pbtn ${r && r.type === 'off' ? 'cur' : ''}" data-req="off"><b>${icon('hand')}</b><small>chce wolne</small></button>`;
     for (const s of state.shifts.filter(x => x.auto)) h += `<button class="pbtn ${r && r.shift === s.id ? 'cur' : ''}" data-req="${s.id}"><b>→ ${esc(s.code)}</b><small>chce tę zmianę</small></button>`;
     h += `</div><div class="popfoot">`;
-    if (c) h += `<button class="btn small" data-set="">↺ Puste (oddaj generatorowi)</button>`;
+    if (c) h += `<button class="btn small" data-set="">${icon('undo')}Puste (oddaj generatorowi)</button>`;
     if (r) h += `<button class="btn small" data-req="">Usuń prośbę</button>`;
     h += `<button class="btn small" data-act="closePop">Zamknij</button></div>`;
     openPop(td, h, { e: e.id, d });
@@ -355,7 +373,7 @@
       <div class="popfoot">
         <button class="btn small" data-dayset="open">Otwarte</button>
         <button class="btn small" data-dayset="closed">Zamknięte</button>
-        ${di.overridden ? '<button class="btn small" data-dayset="">↺ Domyślnie</button>' : ''}
+        ${di.overridden ? `<button class="btn small" data-dayset="">${icon('undo')}Domyślnie</button>` : ''}
         <button class="btn small" data-act="closePop">Zamknij</button>
       </div>`;
     openPop(th, h, { day: d });
@@ -400,12 +418,12 @@
     generate() {
       const days = E.monthDays(cur.y, cur.m), sm = E.shiftMap(state);
       const has = state.employees.some(e => days.some(d => { const c = E.cell(state, e.id, d); return c && !c.lock && sm[c.a]; }));
-      if (has && !confirm('Ułożyć grafik na ten miesiąc od nowa?\n\nZostaną zachowane: urlopy, L4, prośby i wszystko, co zmieniłaś ręcznie (● w rogu).')) return;
+      if (has && !confirm('Ułożyć grafik na ten miesiąc od nowa?\n\nZostaną zachowane: urlopy, L4, prośby i wszystko, co zmieniłaś ręcznie (kropka w rogu komórki).')) return;
       const r = E.generate(state, cur.y, cur.m);
       firstRun = false; save(); render();
       const n = E.validate(state, cur.y, cur.m).issues.length;
       toast(r.short.length ? `Gotowe, ale nie każdemu udało się dać pełny wymiar (${r.short.map(s => s.name).join(', ')}). Zobacz uwagi pod grafikiem.`
-        : n ? `Grafik gotowy. Uwagi: ${n} (lista pod grafikiem).` : 'Grafik gotowy, bez uwag ✅');
+        : n ? `Grafik gotowy. Uwagi: ${n} (lista pod grafikiem).` : 'Grafik gotowy, bez uwag.');
     },
     clearMonth() {
       if (!confirm('Wyczyścić grafik na ten miesiąc?\n\nUrlopy, L4 i prośby zostaną. Zmiany (także ręczne) zostaną usunięte.')) return;
@@ -426,7 +444,7 @@
     print() { window.print(); },
     labelOff() {
       E.labelOffDays(state, cur.y, cur.m); save(); render();
-      toast('Oznaczono dni wolne. Dni wstawione ręcznie (●) nie zostały zmienione.');
+      toast('Oznaczono dni wolne. Dni wstawione ręcznie (z kropką) nie zostały zmienione.');
     },
     closePop,
     addEmp() {

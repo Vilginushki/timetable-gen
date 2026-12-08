@@ -242,7 +242,8 @@
     const open = monthDays(y, m).filter(d => dayInfo(state, d).open).length;
     const n = state.shifts.filter(s => s.auto).length;
     const total = state.employees.reduce((a, e) => a + targetShifts(state, e, y, m), 0);
-    return open && n ? Math.max(1, Math.floor(total / (open * n))) : 1;
+    // keep ~10% of everyone's hours as slack for days off, requests and rotation
+    return open && n ? Math.max(1, Math.floor(0.9 * total / (open * n))) : 1;
   }
 
   function required(shift, di, autoBase) {
@@ -250,6 +251,22 @@
     const k = di.wd === 6 ? 'sat' : di.wd === 0 ? 'sun' : 'wd';
     const v = shift.min ? shift.min[k] : '';
     return v === '' || v == null ? autoBase : Math.max(0, +v || 0);
+  }
+
+  // art. 151^11: every worked Sunday near d still has a free weekday within ±6 days.
+  function sundayCompOk(state, sm, e, d) {
+    for (let k = -6; k <= 6; k++) {
+      const x = addDays(d, k);
+      if (weekday(x) !== 0 || !isWork(sm, asg(state, e, x))) continue;
+      let found = false;
+      for (let j = -6; j <= 6 && !found; j++) {
+        if (!j) continue;
+        const z = addDays(x, j), dz = dayInfo(state, z), az = asg(state, e, z);
+        if (dz.wd !== 0 && !dz.holiday && (!az || isOff(az))) found = true;
+      }
+      if (!found) return false;
+    }
+    return true;
   }
 
   // Hard check used by the generator: law + employee constraints.
@@ -270,7 +287,8 @@
     setCell(state, emp.id, d, { a: id });
     const ok = runLength(state, sm, emp.id, d) <= maxConsec(state, emp) &&
       (!periodWeekStart(d) || weeklyRestGap(state, sm, emp.id, periodWeekStart(d)) >= 35 * 60) &&
-      !(di.wd === 0 && fourSundaysWorked(state, sm, emp.id, d));
+      !(di.wd === 0 && fourSundaysWorked(state, sm, emp.id, d)) &&
+      sundayCompOk(state, sm, emp.id, d);
     setCell(state, emp.id, d, null);
     return ok;
   }
@@ -278,7 +296,25 @@
   // ---------- generator ----------
   // Priority: law (hard) > staffing minimums > employee constraints (hard) > requests > rotation > fairness.
   // Locked (manual) cells, holidays (U) and sick leave (L4) are kept as they are.
-  function generate(state, y, m, rnd) {
+  // Runs the generator several times (it has some randomness) and keeps the best result.
+  // Score weights follow the priority: law > staffing > constraints > requests.
+  const WEIGHT = { law: 1000, staff: 100, constraint: 10, request: 5 };
+  function generate(state, y, m, opts) {
+    const tries = (opts && opts.tries) || 12;
+    const start = JSON.stringify(state.cells);
+    let best = null, bestScore = Infinity, bestRes = null;
+    for (let i = 0; i < tries; i++) {
+      state.cells = JSON.parse(start);
+      const res = generateOnce(state, y, m, opts && opts.rnd);
+      const score = validate(state, y, m).issues.reduce((a, it) => a + (WEIGHT[it.lvl] || 1), 0);
+      if (score < bestScore) { bestScore = score; best = JSON.stringify(state.cells); bestRes = res; }
+      if (!score) break;
+    }
+    state.cells = JSON.parse(best);
+    return bestRes;
+  }
+
+  function generateOnce(state, y, m, rnd) {
     rnd = rnd || Math.random;
     const sm = shiftMap(state), days = monthDays(y, m), emps = state.employees;
     const auto = state.shifts.filter(s => s.auto);
@@ -435,6 +471,55 @@
     for (let i = 0; i < 300; i++) {
       if (!(tryMove(false, false) || tryMove(true, false) || tryMove(false, true) || tryMove(true, true))) break;
     }
+    // 6. swap days between two people (hours and staffing stay the same) to fix
+    //    broken day-off requests and shifts without a leader.
+    const swap = (e, dFrom, x, dTo) => {
+      const ca = cell(state, e.id, dFrom), cb = cell(state, x.id, dTo);
+      if (!ca || !cb || ca.lock || cb.lock || !sm[ca.a] || !sm[cb.a]) return false;
+      if (cell(state, e.id, dTo) || cell(state, x.id, dFrom) || wantsOff(e, dTo) || wantsOff(x, dFrom)) return false;
+      const a = ca.a, b = cb.a;
+      const leaderOk = (d, id, leaving, coming) => !(sm[id].needLeader && hasLeaders && isLeader(leaving) && !isLeader(coming) && leadersOn(d, id) <= 1);
+      if (!leaderOk(dFrom, a, e, x) || !leaderOk(dTo, b, x, e)) return false;
+      setCell(state, e.id, dFrom, null); setCell(state, x.id, dTo, null);
+      if (canAssign(state, sm, e, dTo, b, info[dTo])) {
+        setCell(state, e.id, dTo, { a: b });
+        if (canAssign(state, sm, x, dFrom, a, info[dFrom])) { setCell(state, x.id, dFrom, { a }); return true; }
+        setCell(state, e.id, dTo, null);
+      }
+      setCell(state, e.id, dFrom, ca); setCell(state, x.id, dTo, cb);
+      return false;
+    };
+    const fixRequest = (e, d) => {
+      for (const x of emps) {
+        if (x === e) continue;
+        for (const d2 of days) if (d2 !== d && swap(e, d, x, d2)) return true;
+      }
+      return false;
+    };
+    const fixLeader = (d, s) => {
+      for (const x of emps) {
+        if (isLeader(x) || asg(state, x.id, d) !== s.id) continue;
+        for (const L of emps) {
+          if (!isLeader(L) || cell(state, L.id, d)) continue;
+          for (const d2 of days) if (d2 !== d && asg(state, L.id, d2) && swap(x, d, L, d2)) return true;
+        }
+      }
+      return false;
+    };
+    for (let round = 0; round < 3; round++) {
+      let changed = false;
+      for (const e of emps) for (const d of days) {
+        if (wantsOff(e, d) && isWork(sm, asg(state, e.id, d)) && fixRequest(e, d)) changed = true;
+      }
+      for (const d of days) {
+        if (!info[d].open) continue;
+        for (const s of auto) {
+          if (s.needLeader && hasLeaders && countOn(d, s.id) && !leadersOn(d, s.id) && fixLeader(d, s)) changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+
     if (state.settings.labelOffDays) labelOffDays(state, y, m);
     return { short: emps.filter(e => quota[e.id] > 0).map(e => ({ name: e.name, shifts: quota[e.id] })) };
   }
@@ -566,11 +651,12 @@
 
   // ---------- sample data (fake people, made-up constraints) ----------
   function sampleState(y, m) {
-    const sh = (id, code, name, start, end, color, auto) =>
-      ({ id, code, name, start, end, hours: 8, color, auto, needLeader: auto, min: { wd: '', sat: '', sun: '' } });
+    // sun: smaller team on trading Sundays
+    const sh = (id, code, name, start, end, color, auto, sun) =>
+      ({ id, code, name, start, end, hours: 8, color, auto, needLeader: auto, min: { wd: '', sat: '', sun: sun || '' } });
     const shifts = [
-      sh('sR', 'R', 'Rano', '06:00', '14:15', '#ffd966', true),
-      sh('sP', 'P', 'Popołudnie', '14:00', '22:15', '#8fc1ff', true),
+      sh('sR', 'R', 'Rano', '06:00', '14:15', '#ffd966', true, '2'),
+      sh('sP', 'P', 'Popołudnie', '14:00', '22:15', '#8fc1ff', true, '2'),
       sh('sS', 'S', 'Środek', '10:00', '18:15', '#a8e6a1', false),
       sh('sE', 'E', 'Wcześnie', '05:00', '13:15', '#ffb38a', false),
       sh('sN', 'N', 'Noc – inwentaryzacja', '22:00', '06:00', '#c9a8ff', false),
@@ -579,17 +665,18 @@
       id, name, fte: 1, rank: 0, allowed: [], pattern: ['sR', 'sP'], offset: 0,
       maxConsecutive: '', noSundays: false, offWeekdays: [], protect: '', note: '',
     }, o || {});
+    // Feasible demo team: everyone full-time, 4 people who can lead a shift,
+    // a few constraints that the generator can satisfy without warnings.
     const employees = [
       emp('e1', 'Anna Kowalska', { rank: 1, offset: 0, note: 'kierownik' }),
       emp('e2', 'Tomasz Nowak', { rank: 2, offset: 1, note: 'zastępca' }),
       emp('e3', 'Katarzyna Wiśniewska', { rank: 3, offset: 0 }),
-
-      emp('e4', 'Piotr Wójcik', { offset: 1 }),
-      emp('e5', 'Magdalena Kamińska', { fte: 0.5, offset: 0, note: 'pół etatu' }),
+      emp('e4', 'Piotr Wójcik', { rank: 3, offset: 1 }),
+      emp('e5', 'Magdalena Kamińska', { offset: 0 }),
       emp('e6', 'Michał Lewandowski', { allowed: ['sR'], pattern: ['sR'], note: 'tylko poranne zmiany' }),
-      emp('e7', 'Agnieszka Zielińska', { offWeekdays: [6], offset: 1, note: 'nie pracuje w soboty' }),
+      emp('e7', 'Agnieszka Zielińska', { maxConsecutive: 4, offset: 1, note: 'max 4 dni pracy z rzędu' }),
       emp('e8', 'Krzysztof Szymański', { offset: 0 }),
-      emp('e9', 'Joanna Woźniak', { fte: 0.75, offset: 1, protect: 'ciaza', note: '3/4 etatu, w ciąży' }),
+      emp('e9', 'Joanna Woźniak', { offset: 1 }),
       emp('e10', 'Paweł Dąbrowski', { noSundays: true, offset: 1, note: 'nie pracuje w niedziele' }),
     ];
     const state = { version: 1, settings: { maxConsecutive: 6, labelOffDays: false, nightStart: '22:00', maxSaturdays: '', offCodes: {} }, shifts, employees, cells: {}, req: {}, days: {}, ui: {} };
@@ -598,7 +685,7 @@
     while (weekday(mon) !== 1) mon = addDays(mon, 1);
     mon = addDays(mon, 7);
     for (let i = 0; i < 5; i++) setCell(state, 'e1', addDays(mon, i), { a: 'U', lock: true });
-    setReq(state, 'e4', addDays(mon, 11), { type: 'off' });
+    setReq(state, 'e4', addDays(mon, 8), { type: 'off' }); // Tuesday of the 3rd week
     return state;
   }
 
