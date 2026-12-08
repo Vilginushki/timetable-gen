@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grafik zmian</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>📅 Grafik zmian</h1>
+    <nav aria-label="Sekcje">
+      <button data-view="grafik">Grafik</button>
+      <button data-view="pracownicy">Pracownicy</button>
+      <button data-view="zmiany">Zmiany</button>
+      <button data-view="ustawienia">Ustawienia</button>
+    </nav>
+  </header>
+  <main id="main"></main>
+  <div id="pop" class="pop" hidden role="dialog"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="fileIn" accept=".json,application/json" hidden>
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
